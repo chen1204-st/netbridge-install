@@ -80,7 +80,13 @@ location() {
         owned "$id"
     fi
     if [ -n "${1:-}" ]; then
-        target=${1%/}
+        target=$1
+        while [ "${target%/}" != "$target" ]; do target=${target%/}; done
+        [ -n "$target" ] || fail '请选择数据盘上的父目录'
+        case "$target" in
+            */netbridge) ;;
+            *) if [ "$target" != "$base" ]; then target=$target/netbridge; fi ;;
+        esac
         [ -z "$id" ] || [ "$target" = "$base" ] || fail "已安装在 $base，请先卸载再换目录"
         base=$target
     fi
@@ -107,8 +113,8 @@ menu() {
         IFS= read -r choice || return 0
         case "$choice" in
             1)
-                echo '自定义目录请指定独立子目录（如 /mnt/ssd/netbridge），仅默认目录支持网页更新。'
-                printf '安装目录（回车使用上方目录）  '
+                echo '自动创建 netbridge 子目录，已有目录会复用。仅默认目录支持网页更新。'
+                printf '父目录（如 /vol1/1000/docker，回车沿用上方安装目录）  '
                 IFS= read -r target || return 0
                 sh "$0" install "$target" </dev/null || echo '安装未完成'
                 ;;
@@ -175,12 +181,13 @@ main() {
     if [ -e "$file" ]; then
         [ "$(sed 's/  *#.*$//;s/[[:space:]]*$//' "$file")" = "$(compose)" ] || fail '现有编排与安装模板不同，已保留原文件'
     fi
+    printf '安装位置   %s\n' "$base"
     docker compose version >/dev/null
     [ -S /var/run/docker.sock ] || fail '请检查 Docker 套接字'
     parent=${base%/*}
     [ -d "$parent" ] && [ "$(cd "$parent" && pwd -P)" = "$parent" ] || fail "请检查上级目录已挂载且无符号链接 $parent"
     if [ "$base" != "$default" ] && [ -z "$id" ] && [ ! -f "$file" ] && [ -d "$base" ]; then
-        [ -z "$(ls -A "$base")" ] || fail '请选择空目录或已有的网桥管家目录'
+        [ -z "$(ls -A "$base")" ] || fail "目标子目录已有其他文件，请检查 $base"
     fi
     [ "$base" != "$default" ] || [ ! -e "$base/updater" ] || check_helper "$base/updater"
     mkdir -p "$base" "$dir"
