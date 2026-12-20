@@ -10,14 +10,15 @@ legacy_dir=$dir
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 svc=/etc/init.d/netbridge-update
 releases=https://github.com/chen1204-st/netbridge-install/releases
-version=1.0.7
+version=1.0.8
 archive_url=$releases/download/v$version/netbridge-amd64.tar.gz
-archive_sha=3d117c03f36df81142a813b1481d89d88f0f507e4f3a0cd67b2ebc21cd3ed458
+archive_sha=f406787fe9b87ae8dd4b471158c76d84bfc33541b3ffd2d04b5bd852fa75c7e0
 legacy=sha256:35ff5db8bd3232e10925766fc98cdb0ee5e18cf49ea620c3e518004387cab9ff
-pinned=sha256:c9863ddb366479b35420bf6dce331f2624ff250685e0b1f3a2d0bf601f1cec63
+pinned=sha256:6c505ca467bc6bffdec9fe8675cc208b3247f7a21fdbc7f3ec20502e5c29245f
 previous=sha256:7aabcfd1e01ad4b48e775d2adbd1d7e5f2b149b40034249074943991e7953ff3
 image=cyy2712/netbridge-docker:latest
-helper_sha=5c51678de65278fdd94c5c7df468d335e87d8a5c2e5aeb948ddf68272ff7828f
+helper_sha=5e2bbb740ab126596018a8d7f17f46ab0fc9e2dc887fb29fa39e934caeaaafce
+v107_helper=5c51678de65278fdd94c5c7df468d335e87d8a5c2e5aeb948ddf68272ff7828f
 v106_helper=83a74b2b38c7f920f2c495684ec1e55f704497129ec90a28e2d57b7c3d2da29c
 v105_helper=6bc86cb86796d12d8edd789920952cd0d4f9a7b1dd63de174460164de332bf26
 v104_helper=7f6324d39398287ec4952fbe678d89216fc3a7a3acace293b4ba1f900972942a
@@ -56,6 +57,45 @@ EOF
 EOF
     fi
 }
+validate_compose() {
+    layout=current
+    [ -f "$file" ] && [ ! -L "$file" ] || { signal_stage CONFIG; fail '编排文件异常'; }
+    # Allow trailing comments and whitespace from 1Panel, never merge custom YAML.
+    existing=$(sed 's/  *#.*$//;s/[[:space:]]*$//' "$file")
+    if [ "$existing" = "$(compose legacy)" ]; then
+        layout=legacy
+    elif [ "$existing" != "$(compose)" ]; then
+        signal_stage CONFIG
+        fail '现有编排与安装模板不同，已保留原文件'
+    fi
+}
+require_kib() {
+    free_kib=$(df -Pk "$1" | awk 'NR==2 && $4 ~ /^[0-9]+$/ { print $4 }')
+    case "$free_kib" in ''|*[!0-9]*) signal_stage SPACE; fail "无法确认 $1 的可用空间，已取消更新";; esac
+    [ "$free_kib" -ge "$2" ] || { signal_stage SPACE; fail "$1 空间不足，至少需要 $2 KiB，当前可用 $free_kib KiB"; }
+}
+check_space() {
+    state_kib=0
+    config_file=$base/data/state.json
+    [ ! -L "$config_file" ] || fail 配置文件异常
+    if [ -e "$config_file" ]; then
+        [ -f "$config_file" ] || fail 配置文件异常
+        state_bytes=$(stat -c %s "$config_file") || fail 无法读取配置大小
+        state_kib=$(((state_bytes + 1023) / 1024))
+    fi
+    # Budget for a backup, atomic state write and the updater. The Docker
+    # storage pool and the downloaded archive may share this filesystem.
+    reserve=$((32768 + 2 * state_kib))
+    if ! docker image inspect "$pinned" >/dev/null 2>&1; then
+        docker_root=$(docker info --format '{{.DockerRootDir}}') || { signal_stage SPACE; fail '无法确认 Docker 存储目录'; }
+        case "$docker_root" in /*) ;; *) signal_stage SPACE; fail 'Docker 存储目录无效';; esac
+        reserve=$((reserve + 65536))
+        require_kib "$docker_root" $((reserve + 196608))
+    fi
+    require_kib "$base" "$reserve"
+    require_kib "$base/data" $((8192 + state_kib))
+    require_kib "$dir" 1024
+}
 service() {
     cat <<EOF
 #!/bin/sh /etc/rc.common
@@ -78,7 +118,7 @@ owned() {
 }
 check_helper() {
     digest=$(sha256sum "$1" | cut -d' ' -f1)
-    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
+    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v107_helper" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
     [ "$(stat -c '%u:%a' "$1")" = 0:700 ] || fail '宿主更新程序权限不符'
 }
 idle() {
@@ -151,12 +191,24 @@ running_version() {
         *) docker image inspect -f '{{range .RepoTags}}{{println .}}{{end}}' "$1" | sed -n 's/^netbridge-docker:\([0-9][0-9.]*\)$/\1/p' | head -n 1 ;;
     esac
 }
+ready() {
+    attempts=0
+    while [ "$attempts" -lt 15 ]; do
+        if code=$(curl --noproxy '*' -fsS --max-time 3 -o /dev/null -w '%{http_code}' http://192.168.100.1:32861/api/readiness 2>/dev/null) && [ "$code" = 200 ]; then
+            return 0
+        fi
+        attempts=$((attempts+1))
+        sleep 2
+    done
+    return 1
+}
 switch_image() {
     docker tag "$1" "$image" &&
     dc up -d --pull never --no-deps --wait --wait-timeout 100 netbridge &&
     signal_stage HEALTH &&
     [ "$(docker inspect -f '{{.Image}}' netbridge)" = "$1" ] &&
-    [ "$(docker inspect -f '{{.State.Health.Status}}' netbridge)" = healthy ]
+    [ "$(docker inspect -f '{{.State.Health.Status}}' netbridge)" = healthy ] &&
+    { [ "$2" = legacy ] || ready; }
 }
 upgrade() {
     [ -n "$id" ] && [ -f "$file" ] && [ -d "$base/data" ] || fail '请先安装网桥管家'
@@ -165,12 +217,22 @@ upgrade() {
     current=$(running_version "$old")
     [ -n "$current" ] || fail '无法识别当前镜像版本，已保留原服务'
     latest
-    [ "$old" != "$pinned" ] || { signal_stage CURRENT; echo "已是最新版本 $version"; return 0; }
-    awk -v a="$current" -v b="$version" 'BEGIN{split(a,x,"[.]");split(b,y,"[.]");for(i=1;i<=3;i++){if(y[i]+0>x[i]+0)exit 0;if(y[i]+0<x[i]+0)exit 1}exit 1}' || fail '远端版本未高于当前版本，已跳过'
+    if [ "$old" = "$pinned" ]; then
+        [ "$layout" = legacy ] || { signal_stage CURRENT; echo "已是最新版本 $version"; return 0; }
+    else
+        awk -v a="$current" -v b="$version" 'BEGIN{split(a,x,"[.]");split(b,y,"[.]");for(i=1;i<=3;i++){if(y[i]+0>x[i]+0)exit 0;if(y[i]+0<x[i]+0)exit 1}exit 1}' || fail '远端版本未高于当前版本，已跳过'
+    fi
+    rollback_check=current
+    case "$current" in
+        1.0.[0-7]) rollback_check=legacy ;;
+        *) ready || { signal_stage NOT_READY; fail 现有规则未就绪，请检查监听端口、证书和转发后再升级; } ;;
+    esac
     echo "准备更新 $current → $version"
+    check_space
     download_image
     idle
 
+    validate_compose
     [ "$(dc ps -q netbridge)" = "$id" ] || fail '运行容器已变化，请刷新后重试'
     signal_stage BACKUP
     if [ -f "$base/data/state.json" ]; then
@@ -180,11 +242,32 @@ upgrade() {
         echo "配置备份 $backup"
     fi
     docker tag "$old" netbridge:previous
+    original=
+    if [ "$layout" = legacy ]; then
+        original=$(mktemp "$dir/.compose.before-update.XXXXXX")
+        cp -p "$file" "$original" || fail '旧编排备份失败，已取消更新'
+        replacement=$(mktemp "$dir/.compose.new.XXXXXX")
+        compose > "$replacement"
+        docker compose -p netbridge -f "$replacement" config -q || { signal_stage CONFIG; fail '新编排校验失败，已保留原编排'; }
+        validate_compose
+        [ "$layout" = legacy ] && cmp -s "$file" "$original" || { signal_stage CONFIG; fail '编排文件已变化，已取消更新'; }
+        mv -f "$replacement" "$file"
+    fi
     signal_stage INSTALL
     echo '正在替换网桥管家并检查健康状态…'
-    if switch_image "$pinned"; then signal_stage SUCCESS; echo "更新成功 $version，请刷新网页"; return 0; fi
+    if switch_image "$pinned" current; then
+        signal_stage SUCCESS
+        echo "更新成功 $version，请刷新网页"
+        return 0
+    fi
     signal_stage ROLLBACK
-    if switch_image "$old"; then signal_stage ROLLED_BACK; fail '新版启动失败，已恢复旧版'; fi
+    if [ -n "$original" ]; then
+        if [ -L "$file" ] || [ "$(cat "$file")" != "$(compose)" ] || ! mv -f "$original" "$file"; then
+            signal_stage ROLLBACK_FAILED
+            fail "无法恢复旧编排，请检查 $original"
+        fi
+    fi
+    if switch_image "$old" "$rollback_check"; then signal_stage ROLLED_BACK; fail '新版未就绪，已恢复原镜像和编排'; fi
     signal_stage ROLLBACK_FAILED
     fail '更新和自动回退均失败，原镜像已保留为 netbridge:previous'
 }
@@ -316,12 +399,12 @@ main() {
         return 0
     fi
     if [ -e "$file" ]; then
-        existing=$(sed 's/  *#.*$//;s/[[:space:]]*$//' "$file")
-        [ "$existing" = "$(compose)" ] || [ "$existing" = "$(compose legacy)" ] || fail '现有编排与安装模板不同，已保留原文件'
+        validate_compose
     fi
     if [ "$1" = host-update ]; then upgrade; return 0; fi
     if [ "$1" = setup-web ] || [ "$1" = update ]; then
         [ -n "$id" ] && [ -f "$file" ] || fail '请先安装网桥管家'
+        check_space
         setup_web
         if [ "$1" = update ]; then upgrade; fi
         return 0
