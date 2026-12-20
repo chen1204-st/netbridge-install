@@ -10,7 +10,7 @@ curl -4fsSL https://raw.githubusercontent.com/chen1204-st/netbridge-install/main
 
 按 **1** 安装或启动，**2** 刷新状态，**3** 卸载并保留数据，**0** 退出。打开面板不会自动安装。以后可离线执行 `sh /root/netbridge-install.sh menu`。
 
-首次安装直接回车使用 `/vol1/1000/docker/netbridge`，也可以输入独立目录，例如 `/mnt/ssd/netbridge`。上级目录应已存在，路径使用英文、数字、短横线、下划线或点。选择空目录或本脚本创建的原目录。
+输入已有的父目录，例如 `/vol1/1000/docker`，脚本会自动创建 `/vol1/1000/docker/netbridge`。父目录可以包含其他应用。输入完整的 `netbridge` 路径也不会重复追加。首次安装直接回车使用默认目录，之后回车沿用上次安装位置。
 
 脚本记住上次成功安装的位置。卸载保留数据、配置、编排文件和本地镜像。更换位置请先卸载，原数据不会自动迁移。
 
@@ -20,7 +20,7 @@ curl -4fsSL https://raw.githubusercontent.com/chen1204-st/netbridge-install/main
 
 ```sh
 sh /root/netbridge-install.sh install
-sh /root/netbridge-install.sh install /mnt/ssd/netbridge
+sh /root/netbridge-install.sh install /vol1/1000/docker
 sh /root/netbridge-install.sh status
 sh /root/netbridge-install.sh uninstall
 ```
