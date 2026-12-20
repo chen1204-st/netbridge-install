@@ -10,14 +10,15 @@ legacy_dir=$dir
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 svc=/etc/init.d/netbridge-update
 releases=https://github.com/chen1204-st/netbridge-install/releases
-version=1.0.6
+version=1.0.7
 archive_url=$releases/download/v$version/netbridge-amd64.tar.gz
-archive_sha=f0ab7aa74fb8962be0b854cf4bf0a09298920aa6c1bbe683372492fe8965077a
+archive_sha=3d117c03f36df81142a813b1481d89d88f0f507e4f3a0cd67b2ebc21cd3ed458
 legacy=sha256:35ff5db8bd3232e10925766fc98cdb0ee5e18cf49ea620c3e518004387cab9ff
-pinned=sha256:3d1faa3f67e61500b16c9c98d2a6af6c3df833fdd1974728fddb847bd02be8e0
+pinned=sha256:c9863ddb366479b35420bf6dce331f2624ff250685e0b1f3a2d0bf601f1cec63
 previous=sha256:7aabcfd1e01ad4b48e775d2adbd1d7e5f2b149b40034249074943991e7953ff3
 image=cyy2712/netbridge-docker:latest
-helper_sha=83a74b2b38c7f920f2c495684ec1e55f704497129ec90a28e2d57b7c3d2da29c
+helper_sha=5c51678de65278fdd94c5c7df468d335e87d8a5c2e5aeb948ddf68272ff7828f
+v106_helper=83a74b2b38c7f920f2c495684ec1e55f704497129ec90a28e2d57b7c3d2da29c
 v105_helper=6bc86cb86796d12d8edd789920952cd0d4f9a7b1dd63de174460164de332bf26
 v104_helper=7f6324d39398287ec4952fbe678d89216fc3a7a3acace293b4ba1f900972942a
 prior_helper=b3ea3fa000e28eaaa9680d1f9b0547fc206095815169f4bb40c117565c62836b
@@ -77,7 +78,7 @@ owned() {
 }
 check_helper() {
     digest=$(sha256sum "$1" | cut -d' ' -f1)
-    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
+    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
     [ "$(stat -c '%u:%a' "$1")" = 0:700 ] || fail '宿主更新程序权限不符'
 }
 idle() {
