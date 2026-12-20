@@ -16,7 +16,7 @@ curl -4fsSL https://raw.githubusercontent.com/chen1204-st/netbridge-install/main
 
 ## 网页一键更新
 
-1.0.4 起，在「系统设置 → 运行状态 → GitHub 更新」点击「一键更新」。网页与 SSH 共用 GitHub Releases，无需 Docker Hub 授权。默认关闭自动更新，开启后每天上海时间凌晨 4 点检查。管理页只应在可信局域网开放。
+1.0.5 起，在「系统设置 → GitHub 更新」点击「一键更新」。网页与 SSH 共用 GitHub Releases，无需 Docker Hub 授权。默认关闭自动更新，开启后每天上海时间凌晨 4 点检查。管理页只应在可信局域网开放。
 
 ## 升级旧面板
 

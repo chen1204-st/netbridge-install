@@ -10,14 +10,15 @@ legacy_dir=$dir
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 svc=/etc/init.d/netbridge-update
 releases=https://github.com/chen1204-st/netbridge-install/releases
-version=1.0.4
+version=1.0.5
 archive_url=$releases/download/v$version/netbridge-amd64.tar.gz
-archive_sha=743e9d8642318bd295a1184d2a7ab3e19705add007464c2238650093892b3e98
+archive_sha=6b8b50016ec895b00463f2decd0ee6aae1f94bdca7ba63dd5cb21936236e6af3
 legacy=sha256:35ff5db8bd3232e10925766fc98cdb0ee5e18cf49ea620c3e518004387cab9ff
-pinned=sha256:7516059a6627dde16f6bacc57871533e67ba52ecd0b7bec1347e52266f6829c7
+pinned=sha256:61c957c8034efa77a8e10195cacbaf6b361d35bf513575c10fe46789d2fc93cd
 previous=sha256:7aabcfd1e01ad4b48e775d2adbd1d7e5f2b149b40034249074943991e7953ff3
 image=cyy2712/netbridge-docker:latest
-helper_sha=7f6324d39398287ec4952fbe678d89216fc3a7a3acace293b4ba1f900972942a
+helper_sha=6bc86cb86796d12d8edd789920952cd0d4f9a7b1dd63de174460164de332bf26
+v104_helper=7f6324d39398287ec4952fbe678d89216fc3a7a3acace293b4ba1f900972942a
 prior_helper=b3ea3fa000e28eaaa9680d1f9b0547fc206095815169f4bb40c117565c62836b
 legacy_helper=a3784e997e3a2ea27147cdd91ebc0e308bf80be493e97079846b218c23f21414
 host_mode=0
@@ -44,10 +45,14 @@ services:
       - $base/config:/config:ro
       - $base/data:/data
       - /etc/openwrt_release:/host/openwrt_release:ro
+EOF
+    if [ "${1:-}" = legacy ]; then
+        cat <<EOF
       - /var/run/docker.sock:/var/run/docker.sock:ro
     tmpfs:
       - /inventory:mode=0755,size=16m
 EOF
+    fi
 }
 service() {
     cat <<EOF
@@ -71,7 +76,7 @@ owned() {
 }
 check_helper() {
     digest=$(sha256sum "$1" | cut -d' ' -f1)
-    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
+    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
     [ "$(stat -c '%u:%a' "$1")" = 0:700 ] || fail '宿主更新程序权限不符'
 }
 idle() {
@@ -309,7 +314,8 @@ main() {
         return 0
     fi
     if [ -e "$file" ]; then
-        [ "$(sed 's/  *#.*$//;s/[[:space:]]*$//' "$file")" = "$(compose)" ] || fail '现有编排与安装模板不同，已保留原文件'
+        existing=$(sed 's/  *#.*$//;s/[[:space:]]*$//' "$file")
+        [ "$existing" = "$(compose)" ] || [ "$existing" = "$(compose legacy)" ] || fail '现有编排与安装模板不同，已保留原文件'
     fi
     if [ "$1" = host-update ]; then upgrade; return 0; fi
     if [ "$1" = setup-web ] || [ "$1" = update ]; then
