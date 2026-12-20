@@ -2,9 +2,12 @@
 # iStoreOS amd64 · 网桥管家 Docker
 set -eu
 umask 077
-base=/vol1/1000/docker/netbridge
+default=/vol1/1000/docker/netbridge
+record=/root/.netbridge-path
+base=$default
 dir=/vol1/1000/docker/1panel/docker/compose/netbridge
-file=$dir/docker-compose.yml
+legacy_dir=$dir
+unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 svc=/etc/init.d/netbridge-update
 archive_url=https://github.com/chen1204-st/netbridge-install/releases/download/v1.0.2/netbridge-amd64.tar.gz
 archive_sha=f128a0ae2006c26d4c33b92a3ef2337b66f512bcb6d40fe0b071988f422657a3
@@ -68,27 +71,91 @@ idle() {
         case "$state" in *'"busy":false'*) ;; *) fail '更新中，请稍后重试';; esac
     fi
 }
+location() {
+    base=$default
+    if [ -f "$record" ]; then base=$(cat "$record"); fi
+    if [ -n "$id" ]; then
+        mount=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$id")
+        case "$mount" in /*/data) base=${mount%/data} ;; *) fail '同名容器挂载不匹配' ;; esac
+        owned "$id"
+    fi
+    if [ -n "${1:-}" ]; then
+        target=${1%/}
+        [ -z "$id" ] || [ "$target" = "$base" ] || fail "已安装在 $base，请先卸载再换目录"
+        base=$target
+    fi
+    case "$base/" in
+        *//*|*/../*|*/./*|*[!a-zA-Z0-9_./-]*) fail '路径仅支持英文、数字、下划线、点和短横线' ;;
+        /*/*/*) ;;
+        *) fail '请输入完整的绝对路径，例如 /mnt/ssd/netbridge' ;;
+    esac
+    dir=$legacy_dir
+    if [ "$base" != "$default" ]; then dir=$base; fi
+    file=$dir/docker-compose.yml
+}
+menu() {
+    accent= reset=
+    if [ -t 1 ] && [ "${TERM:-}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then
+        accent=$(printf '\033[1;36m')
+        reset=$(printf '\033[0m')
+    fi
+    while :; do
+        printf '\n%s━━  网桥管家  ·  iStoreOS  ━━━━━━━━━━━%s\n' "$accent" "$reset"
+        sh "$0" status </dev/null || echo '无法读取状态，请检查 Docker 和安装目录'
+        printf '%s────────────────────────────────────%s\n' "$accent" "$reset"
+        printf '  1  安装或启动      2  刷新状态\n  3  卸载并保留数据  0  退出\n\n请选择 [0-3]  '
+        IFS= read -r choice || return 0
+        case "$choice" in
+            1)
+                echo '自定义目录请指定独立子目录（如 /mnt/ssd/netbridge），仅默认目录支持网页更新。'
+                printf '安装目录（回车使用上方目录）  '
+                IFS= read -r target || return 0
+                sh "$0" install "$target" </dev/null || echo '安装未完成'
+                ;;
+            2) continue ;;
+            3)
+                printf '确认卸载网桥管家并保留数据？[y/N]  '
+                IFS= read -r answer || return 0
+                case "$answer" in
+                    y|Y) sh "$0" uninstall </dev/null || echo '卸载未完成' ;;
+                    *) echo '已取消' ;;
+                esac ;;
+            0) return 0 ;;
+            *) echo '请输入 0 到 3' ;;
+        esac
+    done
+}
 main() {
     case "$1" in
         install|status|uninstall) ;;
-        help) echo 'sh install.sh [install | status | uninstall]'; return 0 ;;
+        menu) menu; return 0 ;;
+        help) echo 'sh install.sh [menu | install [目录] | status | uninstall]'; return 0 ;;
         *) fail '未知操作';;
     esac
     [ "$(id -u)" = 0 ] && [ -f /etc/openwrt_release ] && [ "$(uname -m)" = x86_64 ] || fail '需要 iStoreOS x86_64 的 root 终端'
-    unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
     docker info >/dev/null || fail 'Docker 未启动'
     id=$(docker ps -aq --no-trunc --filter 'name=^/netbridge$')
-    if [ -n "$id" ]; then owned "$id"; fi
+    if [ "$1" = install ]; then location "${2:-}"; else location; fi
     if [ "$1" = status ]; then
-        [ -n "$id" ] || { echo '未安装网桥管家容器'; return 0; }
-        docker ps -a --filter "id=$id" --format '{{.Names}} {{.Image}} {{.Status}}'
-        api || echo '更新服务未连接'
+        printf '  安装目录   %s\n' "$base"
+        if [ -z "$id" ]; then
+            echo '  运行状态   未安装'
+        else
+            docker ps -a --filter "id=$id" --format '  运行状态   {{.Status}}'
+            echo '  管理地址   http://192.168.100.1:32861/'
+        fi
+        if [ "$base" != "$default" ]; then
+            echo '  网页更新   自定义目录不启用宿主更新服务'
+        elif [ -n "$id" ]; then
+            if api >/dev/null 2>&1; then echo '  更新服务   已连接'; else echo '  更新服务   未连接'; fi
+        fi
         return 0
     fi
     for path in "$base" "$base/config" "$base/data" "$dir" "$file" "$svc" "$base/updater"; do
         [ ! -L "$path" ] || fail "拒绝操作符号链接 $path"
     done
     if [ -e "$svc" ]; then
+        [ "$base" = "$default" ] || fail '请先卸载默认目录的更新服务'
         [ "$(cat "$svc")" = "$(service)" ] || fail '同名服务定义不同，已保留'
     fi
     idle
@@ -109,10 +176,15 @@ main() {
         [ "$(sed 's/  *#.*$//;s/[[:space:]]*$//' "$file")" = "$(compose)" ] || fail '现有编排与安装模板不同，已保留原文件'
     fi
     docker compose version >/dev/null
-    [ -d /vol1/1000/docker ] && [ -S /var/run/docker.sock ] || fail '请检查 /vol1/1000/docker 和 Docker 套接字'
-    [ ! -e "$base/updater" ] || check_helper "$base/updater"
+    [ -S /var/run/docker.sock ] || fail '请检查 Docker 套接字'
+    parent=${base%/*}
+    [ -d "$parent" ] && [ "$(cd "$parent" && pwd -P)" = "$parent" ] || fail "请检查上级目录已挂载且无符号链接 $parent"
+    if [ "$base" != "$default" ] && [ -z "$id" ] && [ ! -f "$file" ] && [ -d "$base" ]; then
+        [ -z "$(ls -A "$base")" ] || fail '请选择空目录或已有的网桥管家目录'
+    fi
+    [ "$base" != "$default" ] || [ ! -e "$base/updater" ] || check_helper "$base/updater"
     mkdir -p "$base" "$dir"
-    if [ -z "$id" ] || [ ! -e "$base/updater" ]; then
+    if [ -z "$id" ] || { [ "$base" = "$default" ] && [ ! -e "$base/updater" ]; }; then
         if ! docker image inspect "$pinned" >/dev/null 2>&1; then
             archive=$(mktemp "$base/.image.XXXXXX")
             trap 'rm -f "$archive"' EXIT
@@ -126,15 +198,15 @@ main() {
         [ "$(docker image inspect -f '{{.Id}}' "$pinned")" = "$pinned" ] || fail '镜像版本不符'
         if [ -z "$id" ]; then docker tag "$pinned" "$image"; fi
     fi
+    [ -e "$file" ] || (set -C; compose > "$file")
+    dc config -q
     if [ ! -d "$base/config" ]; then mkdir -m 755 "$base/config"; chmod 755 "$base/config"; fi
     if [ ! -d "$base/data" ]; then
         mkdir -m 700 "$base/data"
         chown 65532:65532 "$base/data"
     fi
     [ "$(stat -c '%u' "$base/data")" = 65532 ] || fail '请核对数据目录属主，应为 65532'
-    [ -e "$file" ] || (set -C; compose > "$file")
-    dc config -q
-    if [ ! -e "$base/updater" ]; then
+    if [ "$base" = "$default" ] && [ ! -e "$base/updater" ]; then
         tmp=$(mktemp "$base/.updater.XXXXXX")
         trap 'rm -f "$tmp"' EXIT
         stage=$(docker create --network none "$pinned" --healthcheck)
@@ -157,15 +229,20 @@ main() {
         esac
     fi
     owned netbridge
-    if [ ! -e "$svc" ]; then (set -C; service > "$svc"); chmod 755 "$svc"; fi
-    "$svc" enabled || "$svc" enable
-    "$svc" status >/dev/null 2>&1 || "$svc" start
+    tmp=$(mktemp "$record.XXXXXX")
+    printf '%s\n' "$base" > "$tmp"
+    mv -f "$tmp" "$record"
+    if [ "$base" = "$default" ]; then
+        if [ ! -e "$svc" ]; then (set -C; service > "$svc"); chmod 755 "$svc"; fi
+        "$svc" enabled || "$svc" enable
+        "$svc" status >/dev/null 2>&1 || "$svc" start
+    fi
     tries=0
-    until api >/dev/null 2>&1 && [ "$(docker inspect -f '{{.State.Health.Status}}' netbridge)" = healthy ]; do
+    until { [ "$base" != "$default" ] || api >/dev/null 2>&1; } && [ "$(docker inspect -f '{{.State.Health.Status}}' netbridge)" = healthy ]; do
         tries=$((tries+1))
         [ "$tries" -lt 100 ] || fail '请检查容器健康状态和更新服务'
         sleep 1
     done
     echo '已就绪 http://192.168.100.1:32861/'
 }
-main "${1:-install}" </dev/null
+main "${1:-install}" "${2:-}"
