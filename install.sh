@@ -10,14 +10,15 @@ legacy_dir=$dir
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 svc=/etc/init.d/netbridge-update
 releases=https://github.com/chen1204-st/netbridge-install/releases
-version=1.0.10
+version=1.0.11
 archive_url=$releases/download/v$version/netbridge-amd64.tar.gz
-archive_sha=18549116fcde523acf158f72525de876905464847615c823a0889c4eef06601e
+archive_sha=29d693c0867341459f0acc7c994af7dc6c7be439e2028a8a6a85b53f73e31e44
 legacy=sha256:35ff5db8bd3232e10925766fc98cdb0ee5e18cf49ea620c3e518004387cab9ff
-pinned=sha256:ffe216e24ab9e54328f64525acf0ed837b9ca7e034e3360bda3b9aa5c7a1bbc4
+pinned=sha256:2054b746457c67128b89225e46c45c56c64cf0f780d4b8b32e1704b06eebe0be
 previous=sha256:7aabcfd1e01ad4b48e775d2adbd1d7e5f2b149b40034249074943991e7953ff3
 image=cyy2712/netbridge-docker:latest
-helper_sha=f97e6dd46a0f13e30ca061ad2447208aa8739c6823978089263c28c46d699bbb
+helper_sha=52623b8103dc268405e71cc6e1c486264ae53fe9c17c9e5741a0d10043a2146c
+v110_helper=f97e6dd46a0f13e30ca061ad2447208aa8739c6823978089263c28c46d699bbb
 v109_helper=42dc7978af111b587f098d4095c481260dac6a493074685634c3c45524c0bf38
 v108_helper=5e2bbb740ab126596018a8d7f17f46ab0fc9e2dc887fb29fa39e934caeaaafce
 v107_helper=5c51678de65278fdd94c5c7df468d335e87d8a5c2e5aeb948ddf68272ff7828f
@@ -120,7 +121,7 @@ owned() {
 }
 check_helper() {
     digest=$(sha256sum "$1" | cut -d' ' -f1)
-    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v109_helper" ] || [ "$digest" = "$v108_helper" ] || [ "$digest" = "$v107_helper" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
+    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v110_helper" ] || [ "$digest" = "$v109_helper" ] || [ "$digest" = "$v108_helper" ] || [ "$digest" = "$v107_helper" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
     [ "$(stat -c '%u:%a' "$1")" = 0:700 ] || fail '宿主更新程序权限不符'
 }
 idle() {
