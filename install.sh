@@ -10,14 +10,15 @@ legacy_dir=$dir
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 svc=/etc/init.d/netbridge-update
 releases=https://github.com/chen1204-st/netbridge-install/releases
-version=1.0.9
+version=1.0.10
 archive_url=$releases/download/v$version/netbridge-amd64.tar.gz
-archive_sha=9172e2fa5f466c7d084acf317a3cde7fcfe0b237f23199702d437d4da3242caf
+archive_sha=18549116fcde523acf158f72525de876905464847615c823a0889c4eef06601e
 legacy=sha256:35ff5db8bd3232e10925766fc98cdb0ee5e18cf49ea620c3e518004387cab9ff
-pinned=sha256:140f42f8bd3622be5ea6ec884e39f3952d6ac2aee678e10403c6e638c77746a1
+pinned=sha256:ffe216e24ab9e54328f64525acf0ed837b9ca7e034e3360bda3b9aa5c7a1bbc4
 previous=sha256:7aabcfd1e01ad4b48e775d2adbd1d7e5f2b149b40034249074943991e7953ff3
 image=cyy2712/netbridge-docker:latest
-helper_sha=42dc7978af111b587f098d4095c481260dac6a493074685634c3c45524c0bf38
+helper_sha=f97e6dd46a0f13e30ca061ad2447208aa8739c6823978089263c28c46d699bbb
+v109_helper=42dc7978af111b587f098d4095c481260dac6a493074685634c3c45524c0bf38
 v108_helper=5e2bbb740ab126596018a8d7f17f46ab0fc9e2dc887fb29fa39e934caeaaafce
 v107_helper=5c51678de65278fdd94c5c7df468d335e87d8a5c2e5aeb948ddf68272ff7828f
 v106_helper=83a74b2b38c7f920f2c495684ec1e55f704497129ec90a28e2d57b7c3d2da29c
@@ -119,7 +120,7 @@ owned() {
 }
 check_helper() {
     digest=$(sha256sum "$1" | cut -d' ' -f1)
-    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v108_helper" ] || [ "$digest" = "$v107_helper" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
+    [ "$digest" = "$helper_sha" ] || [ "$digest" = "$v109_helper" ] || [ "$digest" = "$v108_helper" ] || [ "$digest" = "$v107_helper" ] || [ "$digest" = "$v106_helper" ] || [ "$digest" = "$v105_helper" ] || [ "$digest" = "$v104_helper" ] || [ "$digest" = "$prior_helper" ] || [ "$digest" = "$legacy_helper" ] || fail '宿主更新程序校验失败，请核对安装脚本版本'
     [ "$(stat -c '%u:%a' "$1")" = 0:700 ] || fail '宿主更新程序权限不符'
 }
 idle() {
